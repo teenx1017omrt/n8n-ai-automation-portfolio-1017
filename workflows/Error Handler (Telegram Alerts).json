@@ -1,0 +1,67 @@
+{
+  "name": "Error Handler (Telegram Alerts)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "46404801-6312-4ab8-be09-373fb5d285c6",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "chatId": "902233158",
+        "text": "=🚨 Ошибка в n8n!  Воркфлоу: {{ $json.workflow.name }} Узел: {{ $json.execution.lastNodeExecuted }} Ошибка: {{ $json.execution.error.message }} Лог: {{ $json.execution.url }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "823a8b78-2c8c-4bed-89ec-ad3fb7e6ede6",
+      "name": "Send a text message",
+      "webhookId": "d4f48d24-cd8f-4643-a2ee-9698ac71d59e",
+      "credentials": {
+        "telegramApi": {
+          "id": "M4a52i5AkITN3jx0",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "79eb3eb6-aedf-484c-8fa3-62725fde5124",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1721055c07af64bdb1be60e6a89b1fb38d3fdf9a30b6f112d88fa6885fe7742c"
+  },
+  "nodeGroups": [],
+  "id": "VUdFBlEVVpu3Wj6s",
+  "tags": []
+}
