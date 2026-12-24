@@ -1,0 +1,854 @@
+{
+  "name": "04-b2b-orders-sync-pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        320,
+        0
+      ],
+      "id": "78446b46-b20a-4d7f-a280-747f128f084b",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://www.cbr-xml-daily.ru/daily_json.js",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "7fcf4577-012a-4f6f-824d-1601336d8190",
+      "name": "Get CBR Rate"
+    },
+    {
+      "parameters": {
+        "url": "https://dummyjson.com/carts",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "skip",
+                    "value": "={{ $pageCount * 10 }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ ($response.body.skip + $response.body.limit) >= $response.body.total }}",
+              "limitPagesFetched": true,
+              "maxRequests": 3,
+              "requestInterval": 300
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        656,
+        0
+      ],
+      "id": "8598a098-aa5c-44d6-be01-6158b69005ef",
+      "name": "Fetch Orders (Paginated)"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "carts",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        0
+      ],
+      "id": "bb893691-3a51-4673-9101-051986029461",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "jsCode": "const usdRate = Number($('Get CBR Rate').first().json?.Valute?.USD?.Value || 90);\nconst items = $input.all();\n\nreturn items.map((item) => {\n  const cart = item.json;\n  const products = Array.isArray(cart.products) ? cart.products : [];\n\n  const totalUsd = Number(cart.total || 0);\n  const discountedUsd = Number(cart.discountedTotal || 0);\n  const totalRub = Math.round(discountedUsd * usdRate * 100) / 100;\n\n  const discountPct = totalUsd > 0\n    ? Math.round(((totalUsd - discountedUsd) / totalUsd) * 10000) / 100\n    : 0;\n\n  let topProduct = 'N/A';\n  if (products.length > 0) {\n    const sorted = [...products].sort(\n      (a, b) => Number(b.discountedTotal || 0) - Number(a.discountedTotal || 0)\n    );\n    topProduct = String(sorted[0].title || 'Unknown');\n  }\n\n  let tier = 'Standard';\n  if (totalRub >= 200000) tier = 'Enterprise';\n  else if (totalRub >= 50000) tier = 'VIP';\n\n  return {\n    json: {\n      external_order_id: Number(cart.id),\n      customer_id: Number(cart.userId),\n      items_count: Number(cart.totalQuantity || 0),\n      total_usd: totalUsd,\n      discounted_usd: discountedUsd,\n      total_rub: totalRub,\n      discount_pct: discountPct,\n      tier,\n      top_product: topProduct,\n      raw_products: products,\n      usd_rate_used: usdRate\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        0
+      ],
+      "id": "54731b48-5f11-4ec9-8ec2-e20801f0c2a4",
+      "name": "Transform & Enrich (JS)"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "orders_sync",
+          "mode": "list",
+          "cachedResultName": "orders_sync"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "external_order_id": "={{ $json.external_order_id }}",
+            "items_count": "={{ $json.items_count }}",
+            "discounted_usd": "={{ $json.discounted_usd }}",
+            "total_usd": "={{ $json.total_usd }}",
+            "customer_id": "={{ $json.customer_id }}",
+            "discount_pct": "={{ $json.discount_pct }}",
+            "total_rub": "={{ $json.total_rub }}",
+            "tier": "={{ $json.tier }}",
+            "raw_products": "={{ { items: $json.raw_products } }}",
+            "top_product": "={{ $json.top_product }}",
+            "synced_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "external_order_id"
+          ],
+          "schema": [
+            {
+              "id": "external_order_id",
+              "displayName": "external_order_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "items_count",
+              "displayName": "items_count",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_usd",
+              "displayName": "total_usd",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "discounted_usd",
+              "displayName": "discounted_usd",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "total_rub",
+              "displayName": "total_rub",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "discount_pct",
+              "displayName": "discount_pct",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "tier",
+              "displayName": "tier",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "top_product",
+              "displayName": "top_product",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "raw_products",
+              "displayName": "raw_products",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "synced_at",
+              "displayName": "synced_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "7996fe36-e17a-4797-895e-9006f368cd46",
+      "name": "Save Orders (Postgres Upsert)",
+      "credentials": {
+        "postgres": {
+          "id": "hboRCcmVh8QbEHkJ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst totalOrders = rows.length;\nlet totalRevenueRub = 0;\nconst byTier = { Enterprise: 0, VIP: 0, Standard: 0 };\n\nfor (const r of rows) {\n  totalRevenueRub += Number(r.total_rub || 0);\n  const t = r.tier || 'Standard';\n  byTier[t] = (byTier[t] || 0) + 1;\n}\n\nconst avgCheck = totalOrders > 0 ? Math.round(totalRevenueRub / totalOrders) : 0;\nconst formattedRevenue = Math.round(totalRevenueRub).toLocaleString('ru-RU');\nconst formattedAvg = avgCheck.toLocaleString('ru-RU');\n\nreturn [{\n  json: {\n    title: 'Ежедневная сводка по заказам (B2B Sync)',\n    priority: 'NORMAL',\n    body: [\n      `Синхронизировано заказов: ${totalOrders}`,\n      `• Enterprise: ${byTier.Enterprise}`,\n      `• VIP: ${byTier.VIP}`,\n      `• Standard: ${byTier.Standard}`,\n      `Общая выручка: ${formattedRevenue} ₽`,\n      `Средний чек: ${formattedAvg} ₽`\n    ].join('\\n')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        -160
+      ],
+      "id": "e683a731-1e09-43d4-9cf7-94c57270ae90",
+      "name": "Build Daily KPI (JS)"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "gUMSIW1yQkhHTxrw",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/gUMSIW1yQkhHTxrw",
+          "cachedResultName": "04a-sub-telegram-notifier"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1504,
+        -160
+      ],
+      "id": "b835fb02-3643-402b-a5f3-b9b5ebbcf24b",
+      "name": "Send Daily KPI"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.tier }}",
+                    "rightValue": "Enterprise",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "3c589bab-df90-476a-8803-dcd6fa8f12ac"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Enterprise"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "ed14eae8-9cd7-4011-b576-53a35117a11c",
+                    "leftValue": "={{ $json.tier }}",
+                    "rightValue": "VIP",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "VIP"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1328,
+        80
+      ],
+      "id": "13006b1d-0f28-438b-ac4f-550e323366a3",
+      "name": "Route by Tier"
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1664,
+        64
+      ],
+      "id": "ff8ae410-8a90-46c7-93c6-e96184584418",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "url": "=https://dummyjson.com/users/{{ $json.customer_id }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2112,
+        16
+      ],
+      "id": "4e80b108-dc6a-49c4-8e20-f58a70fe6ab2",
+      "name": "Fetch Customer Profile",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1cb8193e-f086-4e4c-979c-82860f51aff0",
+              "name": "order_id",
+              "value": "={{ $('Loop Over Items').item.json.external_order_id }}",
+              "type": "number"
+            },
+            {
+              "id": "1e52fbee-b935-47b6-bcf1-8911185d58ee",
+              "name": "total_rub",
+              "value": "={{ $('Loop Over Items').item.json.total_rub }}",
+              "type": "number"
+            },
+            {
+              "id": "21429c7d-133b-47aa-b595-2587956e189e",
+              "name": "top_product",
+              "value": "={{ $('Loop Over Items').item.json.top_product }}",
+              "type": "string"
+            },
+            {
+              "id": "c10eec94-1dd5-4eb0-a69f-3974b24683a4",
+              "name": "customer_name",
+              "value": "={{ $json.firstName }} {{ $json.lastName }}",
+              "type": "string"
+            },
+            {
+              "id": "26d73258-3c43-4f10-9a67-e7b1099e509c",
+              "name": "customer_email",
+              "value": "={{ $json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "5652a755-f811-4ebc-940a-0c06bc8fae7d",
+              "name": "enrich_status",
+              "value": "ok",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2336,
+        -80
+      ],
+      "id": "df986c33-9f5e-47f4-b075-60894a4a6c13",
+      "name": "Merge Customer Info"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1cb8193e-f086-4e4c-979c-82860f51aff0",
+              "name": "order_id",
+              "value": "={{ $('Loop Over Items').item.json.external_order_id }}",
+              "type": "number"
+            },
+            {
+              "id": "1e52fbee-b935-47b6-bcf1-8911185d58ee",
+              "name": "total_rub",
+              "value": "={{ $('Loop Over Items').item.json.total_rub }}",
+              "type": "number"
+            },
+            {
+              "id": "21429c7d-133b-47aa-b595-2587956e189e",
+              "name": "top_product",
+              "value": "={{ $('Loop Over Items').item.json.top_product }}",
+              "type": "string"
+            },
+            {
+              "id": "c10eec94-1dd5-4eb0-a69f-3974b24683a4",
+              "name": "customer_name",
+              "value": "=Клиент #{{ $('Loop Over Items').item.json.customer_id }}",
+              "type": "string"
+            },
+            {
+              "id": "26d73258-3c43-4f10-9a67-e7b1099e509c",
+              "name": "customer_email",
+              "value": "API error",
+              "type": "string"
+            },
+            {
+              "id": "5652a755-f811-4ebc-940a-0c06bc8fae7d",
+              "name": "enrich_status",
+              "value": "error",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2336,
+        80
+      ],
+      "id": "cb18566a-c2f9-4e49-b541-b41a482dd341",
+      "name": "Fallback Customer Info"
+    },
+    {
+      "parameters": {
+        "amount": 0.5
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        2544,
+        80
+      ],
+      "id": "24ef0e21-8fab-4c4f-a590-2c6d6eceaea9",
+      "name": "Rate Limit Wait",
+      "webhookId": "2696a802-69ab-4b48-a8c0-7f70dcf5adb6"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "enterprise_orders",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        -160
+      ],
+      "id": "b2d7ea22-f5e6-4de3-ba87-c584b269712c",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "jsCode": "const orders = $input.first().json.enterprise_orders || [];\nconst sorted = [...orders].sort((a, b) => Number(b.total_rub || 0) - Number(a.total_rub || 0));\nconst top3 = sorted.slice(0, 3);\nconst errorsCount = orders.filter(o => o.enrich_status === 'error').length;\n\nconst lines = top3.map((o, idx) => {\n  const sum = Math.round(Number(o.total_rub || 0)).toLocaleString('ru-RU');\n  return `${idx + 1}. Заказ #${o.order_id} — ${sum} ₽\\n   Клиент: ${o.customer_name} (${o.customer_email})\\n   Топ-товар: ${o.top_product}`;\n});\n\nreturn [{\n  json: {\n    title: `Enterprise-заказы: ТОП-3 из ${orders.length}`,\n    priority: 'HIGH',\n    body: lines.join('\\n\\n') + (errorsCount > 0 ? `\\n\\n⚠️ Ошибок обогащения: ${errorsCount}` : '')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1936,
+        -160
+      ],
+      "id": "0cd55bc9-640a-4c95-a82a-847d864710a2",
+      "name": "Format Enterprise Digest (JS)"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "gUMSIW1yQkhHTxrw",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/gUMSIW1yQkhHTxrw",
+          "cachedResultName": "04a-sub-telegram-notifier"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2160,
+        -320
+      ],
+      "id": "bbf12d4c-875e-4c63-a5f7-58f93bcc614d",
+      "name": "Send Enterprise Digest"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get CBR Rate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CBR Rate": {
+      "main": [
+        [
+          {
+            "node": "Fetch Orders (Paginated)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Orders (Paginated)": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Transform & Enrich (JS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform & Enrich (JS)": {
+      "main": [
+        [
+          {
+            "node": "Save Orders (Postgres Upsert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Orders (Postgres Upsert)": {
+      "main": [
+        [
+          {
+            "node": "Route by Tier",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Daily KPI (JS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily KPI (JS)": {
+      "main": [
+        [
+          {
+            "node": "Send Daily KPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Tier": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Customer Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Customer Profile": {
+      "main": [
+        [
+          {
+            "node": "Merge Customer Info",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Customer Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Customer Info": {
+      "main": [
+        [
+          {
+            "node": "Rate Limit Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Customer Info": {
+      "main": [
+        [
+          {
+            "node": "Rate Limit Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rate Limit Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Format Enterprise Digest (JS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Enterprise Digest (JS)": {
+      "main": [
+        [
+          {
+            "node": "Send Enterprise Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "VUdFBlEVVpu3Wj6s",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timezone": "Europe/Moscow"
+  },
+  "versionId": "053fca63-219d-4507-9236-6805f1f02fe1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1721055c07af64bdb1be60e6a89b1fb38d3fdf9a30b6f112d88fa6885fe7742c"
+  },
+  "nodeGroups": [],
+  "id": "25e8MMxaK3HVlZlD",
+  "tags": []
+}

@@ -1,0 +1,516 @@
+{
+  "name": "05b-ai-support-rag-router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-ticket",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a41b5966-abc1-4fd5-9c11-f039a4f06ae3",
+      "name": "Webhook",
+      "webhookId": "61c0265d-3fc3-4d9f-844c-b3e7863c0f5d",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hs0AF0LRxE5ppq07",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.body.message }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "category",
+              "description": "Выбери СТРОГО одно значение: tech_support, billing, sales или spam",
+              "required": true
+            },
+            {
+              "name": "urgency",
+              "description": "Выбери СТРОГО одно значение: high (сбой API, ошибки 429/500, требование срочного возврата, жалоба) или normal",
+              "required": true
+            },
+            {
+              "name": "language",
+              "description": "Язык обращения: ru или en",
+              "required": true
+            },
+            {
+              "name": "clean_query",
+              "description": "Краткая суть вопроса без приветствий и эмоций",
+              "required": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "d8430198-c428-4a14-8110-23f601df913a",
+      "name": "Classify Ticket"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-6.1-terra"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        192
+      ],
+      "id": "f4bb29eb-66bb-454e-9a2c-75ff125dc5c9",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "Fm8hYZZj8k8gDDc4",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output.category }}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e288cb93-dc7f-400d-b220-0f98de65bcd9"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "spam"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        576,
+        0
+      ],
+      "id": "c57cc03e-0280-40c5-ab19-5548dadacb3d",
+      "name": "Filter Spam"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"ignored\",\n  \"category\": \"spam\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        768,
+        -80
+      ],
+      "id": "f42df3a3-2f53-48f5-a676-8e3020bb6892",
+      "name": "Respond Spam"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Обращение клиента: {{ $('Webhook').first().json.body.message }}\nКатегория: {{ $json.output.category }}\nСрочность: {{ $json.output.urgency }}\nЯзык ответа: {{ $json.output.language }}\nСуть запроса: {{ $json.output.clean_query }}",
+        "options": {
+          "systemMessage": "Ты — старший специалист техподдержки SaaS-сервиса NovaFlow CRM.\nОтвечай кратко, чётко и вежливо на языке обращения.\n\nОБЯЗАТЕЛЬНЫЕ ПРАВИЛА:\n1. Перед ответом ВСЕГДА вызывай инструмент knowledge_base для поиска фактов, тарифов, правил возврата и SLA.\n2. Отвечай СТРОГО по данным из knowledge_base. Запрещено выдумывать цены, проценты, сроки или инструкции из головы.\n3. Если точного ответа в базе знаний нет — честно скажи, что передаёшь вопрос профильному специалисту.\n4. Пиши простым текстом без звёздочек (**)."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        752,
+        96
+      ],
+      "id": "7ab289b3-632f-491b-aa9d-ca2e87f6acb8",
+      "name": "AI Support Agent (RAG)"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-6.1-terra"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        592,
+        304
+      ],
+      "id": "d2be6c5d-7600-4d20-8426-e5dcc375a3b4",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "Fm8hYZZj8k8gDDc4",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Поиск по официальной базе знаний NovaFlow CRM: тарифы, правила возврата денег, SLA и ошибки API. Всегда используй перед ответом.",
+        "tableName": {
+          "__rl": true,
+          "value": "documents",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.4,
+      "position": [
+        912,
+        320
+      ],
+      "id": "d59cb7f2-f5e0-4237-bc29-7f22eed9d043",
+      "name": "knowledge_base",
+      "credentials": {
+        "supabaseApi": {
+          "id": "3ebBahClkTkoFnxZ",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        912,
+        528
+      ],
+      "id": "36ca529b-c241-483a-9982-647fa467ea2a",
+      "name": "Embeddings OpenAI",
+      "credentials": {
+        "openAiApi": {
+          "id": "Fm8hYZZj8k8gDDc4",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "f4548457-0c76-4987-b72a-e75ce82363d8",
+              "leftValue": "={{ $('Classify Ticket').first().json.output.urgency }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "4baa5d5a-a370-404c-8ca2-4c44a6167af1",
+              "leftValue": "={{ $('Classify Ticket').first().json.output.category }}",
+              "rightValue": "billing",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1104,
+        96
+      ],
+      "id": "1d1e545e-7547-4f91-81a7-dd3e85ebeb84",
+      "name": "Needs Escalation?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "gUMSIW1yQkhHTxrw",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/gUMSIW1yQkhHTxrw",
+          "cachedResultName": "04a-sub-telegram-notifier"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "title": "=Эскалация поддержки [{{ $('Classify Ticket').first().json.output.category }}]",
+            "body": "=Срочность: {{ $('Classify Ticket').first().json.output.urgency }}\nСуть: {{ $('Classify Ticket').first().json.output.clean_query }}\n\nСообщение: {{ $('Webhook').first().json.body.message }}\n\nЧерновик ответа AI:\n{{ $json.output }}",
+            "priority": "HIGH"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "body",
+              "displayName": "body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1344,
+        -48
+      ],
+      "id": "d22637fb-1327-4eb9-95f1-dd80b38cb4bd",
+      "name": "Escalate to Manager"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"answered\",\n  \"category\": \"{{ $('Classify Ticket').first().json.output.category }}\",\n  \"urgency\": \"{{ $('Classify Ticket').first().json.output.urgency }}\",\n  \"answer\": {{ JSON.stringify($('AI Support Agent (RAG)').first().json.output) }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        192
+      ],
+      "id": "805690c0-949b-4b0e-b6a7-545241d3b95a",
+      "name": "Respond Answered"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"escalated\",\n  \"category\": \"{{ $('Classify Ticket').first().json.output.category }}\",\n  \"urgency\": \"{{ $('Classify Ticket').first().json.output.urgency }}\",\n  \"answer\": {{ JSON.stringify($('AI Support Agent (RAG)').first().json.output) }}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1568,
+        -48
+      ],
+      "id": "eef2317f-4e8d-4c20-9b37-2d23d8ce841b",
+      "name": "Respond Escalated"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Classify Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Classify Ticket",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Ticket": {
+      "main": [
+        [
+          {
+            "node": "Filter Spam",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Spam": {
+      "main": [
+        [
+          {
+            "node": "Respond Spam",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Support Agent (RAG)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Support Agent (RAG)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "knowledge_base": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Support Agent (RAG)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OpenAI": {
+      "ai_embedding": [
+        [
+          {
+            "node": "knowledge_base",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Support Agent (RAG)": {
+      "main": [
+        [
+          {
+            "node": "Needs Escalation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Escalation?": {
+      "main": [
+        [
+          {
+            "node": "Escalate to Manager",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Answered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate to Manager": {
+      "main": [
+        [
+          {
+            "node": "Respond Escalated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "VUdFBlEVVpu3Wj6s",
+    "timezone": "Europe/Moscow",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "a8b73753-cc37-4546-b555-827b38bd790a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1721055c07af64bdb1be60e6a89b1fb38d3fdf9a30b6f112d88fa6885fe7742c"
+  },
+  "nodeGroups": [],
+  "id": "XToPCsAaQk3Jx2ks",
+  "tags": []
+}
