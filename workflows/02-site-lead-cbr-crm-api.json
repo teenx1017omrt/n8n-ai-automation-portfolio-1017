@@ -1,0 +1,234 @@
+{
+  "name": "Site Lead -> CBR Rate -> CRM API",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "site-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9abf9a30-6389-49fe-ba9b-8e477a65a3d1",
+      "name": "Webhook",
+      "webhookId": "d4546734-a7c4-4b5c-a2bc-7fff2be74e9f"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8955275f-f111-455c-88e4-b6b5e6097130",
+              "name": "client_name",
+              "value": "={{ $('Webhook').item.json.body.name }}",
+              "type": "string"
+            },
+            {
+              "id": "04ae062b-511f-48b8-9c0a-250b186750e6",
+              "name": "contact",
+              "value": "={{ $('Webhook').item.json.body.contact }}",
+              "type": "string"
+            },
+            {
+              "id": "666077be-c857-41d3-966d-5847d2897eb0",
+              "name": "budget_usd",
+              "value": "={{ $('Webhook').item.json.body.budget_usd }}",
+              "type": "number"
+            },
+            {
+              "id": "5894a062-5619-4eec-be76-9387ef0b2b10",
+              "name": "budget_rub",
+              "value": "={{ Math.round($('Webhook').item.json.body.budget_usd * $json.Valute.USD.Value) }}",
+              "type": "number"
+            },
+            {
+              "id": "34e9f161-9b0b-45d4-bddc-d0ae1be7cc51",
+              "name": "priority",
+              "value": "={{ Math.round($('Webhook').item.json.body.budget_usd * $json.Valute.USD.Value) >= 50000 ? 'VIP' : 'Standard' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        320,
+        0
+      ],
+      "id": "613ca192-e6e4-4c80-b0ca-c16bd5e48d93",
+      "name": "Prepare Lead"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://httpbin.org/post",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_CRM_API_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"lead\": {\n    \"name\": \"{{ $json.client_name }}\",\n    \"contact\": \"{{ $json.contact }}\",\n    \"budget_rub\": {{ $json.budget_rub }},\n    \"priority\": \"{{ $json.priority }}\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        0
+      ],
+      "id": "e5e0a537-b79c-4aef-9423-0fbae7cb2ca2",
+      "name": "Send to CRM API",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://www.cbr-xml-daily.ru/daily_json.js",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        160,
+        0
+      ],
+      "id": "0ff65260-8b2b-4290-a033-147f8aceb26d",
+      "name": "Get CBR Rate"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_MANAGER_CHAT_ID",
+        "text": "=🌐 Новый лид с сайта [{{ $('Prepare Lead').item.json.priority }}]\nИмя: {{ $('Prepare Lead').item.json.client_name }}\nКонтакт: {{ $('Prepare Lead').item.json.contact }}\nБюджет: ${{ $('Prepare Lead').item.json.budget_usd }} (~{{ $('Prepare Lead').item.json.budget_rub }} ₽ по курсу ЦБ)",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        656,
+        0
+      ],
+      "id": "2b45fd43-64aa-4a33-911e-72aa9acc3de5",
+      "name": "Send a text message",
+      "webhookId": "04662223-921a-488a-9651-afd76b8ca906",
+      "credentials": {
+        "telegramApi": {
+          "id": "M4a52i5AkITN3jx0",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"accepted\",\n  \"priority\": \"{{ $('Prepare Lead').item.json.priority }}\",\n  \"budget_rub\": {{ $('Prepare Lead').item.json.budget_rub }},\n  \"crm_echo_url\": \"{{ $('Send to CRM API').item.json.url }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        832,
+        0
+      ],
+      "id": "397c1e30-b179-4da1-a0d5-65b20356dda9",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get CBR Rate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Lead": {
+      "main": [
+        [
+          {
+            "node": "Send to CRM API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CBR Rate": {
+      "main": [
+        [
+          {
+            "node": "Prepare Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to CRM API": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "VUdFBlEVVpu3Wj6s",
+    "callerPolicy": "workflowsFromSameOwner",
+    "executionTimeout": -1,
+    "availableInMCP": false,
+    "redactCallerExecutions": true
+  },
+  "versionId": "fe451983-569d-469a-b87a-e1745408ab29",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "1721055c07af64bdb1be60e6a89b1fb38d3fdf9a30b6f112d88fa6885fe7742c"
+  },
+  "nodeGroups": [],
+  "id": "RFVUu6onPAw9g7c9",
+  "tags": []
+}
