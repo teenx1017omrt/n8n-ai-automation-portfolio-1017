@@ -2,6 +2,9 @@
 
 Набор продакшн-ориентированных сценариев автоматизации на **n8n**: от B2B-синхронизаций с пагинацией, JS-нормализацией и идемпотентной записью в PostgreSQL до AI-маршрутизаторов с RAG на базе `Supabase pgvector`, строгим JSON-выводом и модульными `Sub-workflows`.
 
+## Видео-демо работы сценариев 
+https://github.com/user-attachments/assets/f6c4234b-7382-4a86-ba89-6904108d2c64
+
 ---
 
 ## 1. RAG-система поддержки и AI-роутер (Webhook Auth + Structured Output + Supabase pgvector)
